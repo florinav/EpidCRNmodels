@@ -2,7 +2,11 @@
 
 (* Correct implementations following Gagrani's definitions *)
 
-ClearAll[isSiph, isAutoC, minSiph, findCores];
+(* Clear only the definitions, not the messages: ClearAll here also wiped
+   the usage strings declared in EpidCRN.wl, and minSiph (defined in
+   Core.wl, loaded after this file) lost its usage and messages entirely.
+   minSiph is no longer touched here at all. *)
+(DownValues[#] = {}) & /@ {isSiph, isAutoC, findCores};
 
 (* toStr removed - use version from epi.wl instead *)
 

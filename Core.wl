@@ -576,13 +576,24 @@ isSiph[W_List, species_List, alpha_, beta_] := Module[
 
 minSiph[vars_, reactions_, RHS_:Null] := Module[{
   species, alpha, beta, n, m, reactionsAsso, siphons, minimal, nonm,
-  cDFEspecies, cDFE, E0, nonSiphonVars, eqsAtDFE, sol},
+  cDFEspecies, cDFE, E0, nonSiphonVars, eqsAtDFE, sol, reaSpe},
 
   species = toStr /@ vars;
   reactionsAsso = asoRea[reactions];
 
   n = Length[species];
   m = Length[reactions];
+
+  (* The species of the reaction network are matched to the variables
+     through SymbolName.  If a reaction species has no variable of the
+     same name, every alpha and beta entry stays 0 and every singleton
+     comes back as a siphon, so stop here instead of returning that. *)
+  reaSpe = DeleteDuplicates[Flatten[Table[
+     Join[toStr /@ Lookup[reactionsAsso[[j]], "Substrates", {}],
+          toStr /@ Lookup[reactionsAsso[[j]], "Products", {}]], {j, m}]]];
+  If[! SubsetQ[species, reaSpe],
+   Message[minSiph::names, Complement[reaSpe, species], species];
+   Return[$Failed]];
 
   alpha = ConstantArray[0, {n, m}];
   beta = ConstantArray[0, {n, m}];
@@ -1387,6 +1398,36 @@ cons[{{-a, b, 0}, {0, -c, d}}]*)
 cons[{{-a, b, 0}, {0, -c, d}}, {a > 0, b > 0, c > 0, d > 0}]*)
 (* Returns {nullspace, constraints} for Reduce/Solve *)
 
+
+(* invRays: extreme rays of the inventory cone Cinv = {w>=0 : w.gam<=0},
+   the cone of nonnegative linear subconservation laws (inventories), by
+   double description.  The rays of {w>=0} are the unit vectors; each
+   reaction column is then imposed as one halfspace a.w<=0, and the
+   candidate rays kept are those whose active constraint set has rank
+   nn-1.  sup restricts the support of w to the given species indices,
+   which gives the supported cone Cinv(S) of a siphon S. *)
+invRays[gam_?MatrixQ, sup_: All] := Module[
+  {n = Length[gam], idx, ineq, nn, V, a, vp, vm, v0, cand, allc, act, rd},
+  rd[v_] := v/Max[Abs[v]];
+  idx = If[sup === All, Range[n], sup];
+  If[idx === {}, Return[{}]];
+  ineq = Transpose[gam[[idx]]];
+  nn = Length[idx];
+  V = IdentityMatrix[nn];
+  Do[
+   a = ineq[[k]];
+   vp = Select[V, a . # > 0 &];
+   vm = Select[V, a . # < 0 &];
+   v0 = Select[V, a . # == 0 &];
+   cand = Flatten[Table[(a . x) y - (a . y) x, {x, vp}, {y, vm}], 1];
+   V = DeleteDuplicates[
+     rd /@ Select[Join[vm, v0, cand], AnyTrue[#, # =!= 0 &] &]];
+   allc = Join[ineq[[1 ;; k]], -IdentityMatrix[nn]];
+   V = Select[V, Function[v,
+      act = Select[allc, (# . v) == 0 &];
+      If[act === {}, 0, MatrixRank[act]] == nn - 1]],
+   {k, Length[ineq]}];
+  If[sup === All, V, (Normal@SparseArray[Thread[idx -> #], n]) & /@ V]];
 
 (* extSpe extracts species names preserving case *)
 extSpe[reactions_] := Module[{allSpecies, reactants, products}, 
